@@ -8,12 +8,12 @@ export default function Page() {
       <header className="flex items-center justify-between border-b border-border px-6 py-4 md:px-10">
         <div className="flex items-center gap-4">
           <div className="size-10">
-            <PrismLogo showGrid={false} />
+            <PrismLogo speed={1} />
           </div>
           <span className="text-xs font-medium uppercase tracking-[0.5em]">Paragon Tech</span>
         </div>
         <span className="hidden text-xs uppercase tracking-[0.3em] text-muted-foreground sm:block">
-          Logo system
+          Identity system
         </span>
       </header>
 
@@ -24,7 +24,7 @@ export default function Page() {
         >
           <div className="flex flex-col gap-2">
             <h1 id="website-version" className="text-xs uppercase tracking-[0.3em] text-muted-foreground">
-              Website · Hero
+              Website · Signature
             </h1>
           </div>
           <div className="flex flex-1 items-center justify-center">
@@ -34,7 +34,7 @@ export default function Page() {
 
         <section aria-labelledby="email-version" className="flex flex-col gap-10 px-6 py-12 md:px-10">
           <h2 id="email-version" className="text-xs uppercase tracking-[0.3em] text-muted-foreground">
-            Email · Profile GIF · 1:1
+            Email · Animated avatar · 1:1
           </h2>
           <div className="flex flex-1 items-center justify-center">
             <div className="w-full">

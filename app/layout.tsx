@@ -3,7 +3,7 @@ import type { Metadata, Viewport } from 'next'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'Paragon Tech — Prism Logo',
+  title: 'Paragon Tech — Infinity Mark',
   description: 'Animated four dimensional prism mark for Paragon Tech, as a website hero and an email avatar GIF.',
   generator: 'v0.app',
   icons: {
