@@ -1,10 +1,11 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
+import { display, sans } from './fonts'
 import './globals.css'
 
 export const metadata: Metadata = {
   title: 'Paragon Tech — Infinity Mark',
-  description: 'Animated four dimensional prism mark for Paragon Tech, as a website hero and an email avatar GIF.',
+  description: 'The animated Paragon Tech infinity ribbon, as a website signature and a looping email profile GIF.',
   generator: 'v0.app',
   icons: {
     icon: [
@@ -36,7 +37,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en" className="dark bg-background">
+    <html lang="en" className={`dark bg-background ${display.variable} ${sans.variable}`}>
       <body className="font-sans antialiased">
         {children}
         {process.env.NODE_ENV === 'production' && <Analytics />}
