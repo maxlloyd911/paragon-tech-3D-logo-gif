@@ -1,4 +1,5 @@
 export const LOOP_SECONDS = 4
+export const TEXT_LOOP_SECONDS = 12
 export const WORDMARK = 'PARAGON TECH'
 
 const TAU = Math.PI * 2
@@ -17,7 +18,8 @@ export type DrawOptions = {
   samples?: number
   wordmarkFamily?: string
   minLineWidth?: number
-  circularText?: boolean
+  infinityText?: boolean
+  textPhase?: number
 }
 
 function curve(t: number): Vec3 {
@@ -189,60 +191,152 @@ export function drawWordmark(
   ctx.restore()
 }
 
-type CircularGlyphLayout = {
+type InfinityGlyphLayout = {
   characters: string[]
   advances: number[]
   fontSize: number
+  path: { x: number; y: number; distance: number }[]
+  length: number
+  crossings: { x: number; y: number }[]
+  crossingClearance: number
 }
 
-const circularGlyphLayouts = new Map<string, CircularGlyphLayout>()
+type InfinityGlyphMetrics = {
+  characters: string[]
+  advances: number[]
+  totalAdvance: number
+}
 
-export function drawCircularWordmark(
+const infinityGlyphMetrics = new Map<string, InfinityGlyphMetrics>()
+const INFINITY_TEXT_REPEATS = 3
+const INFINITY_TEXT_TRACKING = 0.08
+const INFINITY_TEXT_ORBIT_SCALE = 1.3
+const INFINITY_TEXT_VERTICAL_SCALE = 1.75
+const INFINITY_TEXT_CROSSING_CLEARANCE = 0.42
+const INFINITY_PATH_SAMPLES = 720
+
+function createInfinityGlyphLayout(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
-  phase: number,
+  markPhase: number,
   family: string,
-) {
-  const diameter = Math.min(width, height)
-  const radius = diameter * 0.475
+): InfinityGlyphLayout {
   const cx = width / 2
   const cy = height / 2
-  const phrase = `${WORDMARK}  •  `
-  const repeated = phrase.repeat(6)
-  const tracking = 0.12
-  const key = `${family}:${diameter}`
-
-  ctx.save()
-  let layout = circularGlyphLayouts.get(key)
-  if (!layout) {
-    ctx.font = `700 100px ${family}`
-    const characters = [...repeated]
-    const advances = characters.map((character) => ctx.measureText(character).width + 100 * tracking)
-    const totalAdvance = advances.reduce((sum, advance) => sum + advance, 0)
-    layout = {
-      characters,
-      advances,
-      fontSize: (radius * Math.PI * 2 * 0.985 * 100) / totalAdvance,
+  const angle = TAU * markPhase
+  const breathe = 1 + 0.055 * Math.sin(angle)
+  const rotate = makeRotation(
+    0.32 * Math.sin(angle),
+    0.34 + 0.12 * Math.cos(angle),
+    -0.12 + 0.04 * Math.sin(angle),
+  )
+  const size = Math.min(width * 0.335, height * 0.335) * breathe
+  const project = (t: number) => {
+    const point = curve(t)
+    const rotated = rotate([
+      point[0] * INFINITY_TEXT_ORBIT_SCALE,
+      point[1] * INFINITY_TEXT_ORBIT_SCALE * INFINITY_TEXT_VERTICAL_SCALE,
+      point[2] * INFINITY_TEXT_ORBIT_SCALE,
+    ])
+    const perspective = CAMERA_DISTANCE / (CAMERA_DISTANCE - rotated[2])
+    return {
+      x: cx + rotated[0] * size * perspective,
+      y: cy - rotated[1] * size * perspective,
+      distance: 0,
     }
-    if (circularGlyphLayouts.size >= 24) circularGlyphLayouts.clear()
-    circularGlyphLayouts.set(key, layout)
+  }
+  const path = Array.from({ length: INFINITY_PATH_SAMPLES + 1 }, (_, index) =>
+    project((TAU * index) / INFINITY_PATH_SAMPLES),
+  )
+
+  let length = 0
+  for (let index = 1; index < path.length; index++) {
+    length += Math.hypot(path[index].x - path[index - 1].x, path[index].y - path[index - 1].y)
+    path[index].distance = length
   }
 
-  ctx.font = `700 ${layout.fontSize}px ${family}`
+  let metrics = infinityGlyphMetrics.get(family)
+  if (!metrics) {
+    ctx.save()
+    ctx.font = `800 100px ${family}`
+    const characters = [...(`${WORDMARK} • `.repeat(INFINITY_TEXT_REPEATS))]
+    const advances = characters.map(
+      (character) => ctx.measureText(character).width + 100 * INFINITY_TEXT_TRACKING,
+    )
+    ctx.restore()
+    metrics = {
+      characters,
+      advances,
+      totalAdvance: advances.reduce((sum, advance) => sum + advance, 0),
+    }
+    if (infinityGlyphMetrics.size >= 24) infinityGlyphMetrics.clear()
+    infinityGlyphMetrics.set(family, metrics)
+  }
+
+  return {
+    ...metrics,
+    fontSize: (length * 0.92 * 100) / metrics.totalAdvance,
+    path,
+    length,
+    crossings: [project(Math.PI / 2), project((3 * Math.PI) / 2)],
+    crossingClearance: size * INFINITY_TEXT_CROSSING_CLEARANCE,
+  }
+}
+
+function pointAtDistance(layout: InfinityGlyphLayout, distance: number) {
+  const normalizedDistance = ((distance % layout.length) + layout.length) % layout.length
+  let low = 0
+  let high = layout.path.length - 1
+
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2)
+    if (layout.path[middle].distance < normalizedDistance) low = middle
+    else high = middle
+  }
+
+  const start = layout.path[low]
+  const end = layout.path[high]
+  const segmentLength = end.distance - start.distance || 1
+  const progress = (normalizedDistance - start.distance) / segmentLength
+
+  return {
+    x: start.x + (end.x - start.x) * progress,
+    y: start.y + (end.y - start.y) * progress,
+    angle: Math.atan2(end.y - start.y, end.x - start.x),
+  }
+}
+
+export function drawInfinityWordmark(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  markPhase: number,
+  textPhase: number,
+  family: string,
+) {
+  const layout = createInfinityGlyphLayout(ctx, width, height, markPhase, family)
+
+  ctx.save()
+  ctx.font = `800 ${layout.fontSize}px ${family}`
   ctx.fillStyle = '#ffffff'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
 
-  const rotation = -Math.PI / 2 + Math.PI * 2 * phase
   let distance = 0
   for (let index = 0; index < layout.characters.length; index++) {
     const advance = layout.advances[index] * layout.fontSize / 100
-    const angle = rotation + (distance + advance / 2) / radius
+    const point = pointAtDistance(layout, distance + advance / 2 + layout.length * textPhase)
     ctx.save()
-    ctx.translate(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius)
-    ctx.rotate(angle + Math.PI / 2)
-    ctx.fillText(layout.characters[index], 0, 0)
+    ctx.translate(point.x, point.y)
+    ctx.rotate(point.angle)
+    if (
+      layout.crossings.every(
+        (crossing) => Math.hypot(point.x - crossing.x, point.y - crossing.y) >= layout.crossingClearance,
+      )
+    ) {
+      ctx.fillText(layout.characters[index], 0, 0)
+    }
     ctx.restore()
     distance += advance
   }
@@ -250,16 +344,16 @@ export function drawCircularWordmark(
 }
 
 export function drawParagon(ctx: CanvasRenderingContext2D, options: DrawOptions) {
-  const { width, height, phase, samples, wordmarkFamily, minLineWidth, circularText } = options
+  const { width, height, phase, samples, wordmarkFamily, minLineWidth, infinityText, textPhase } = options
   ctx.fillStyle = '#000000'
   ctx.fillRect(0, 0, width, height)
 
-  if (circularText) {
+  if (infinityText) {
     const size = wordmarkFamily
       ? Math.min(width * 0.335, height * 0.335)
       : Math.min(width * 0.37, height * 0.62)
     drawMark(ctx, width / 2, height / 2, size, phase, samples, minLineWidth)
-    drawCircularWordmark(ctx, width, height, phase, wordmarkFamily ?? 'Arial, sans-serif')
+    drawInfinityWordmark(ctx, width, height, phase, textPhase ?? phase, wordmarkFamily ?? 'Arial, sans-serif')
     return
   }
 

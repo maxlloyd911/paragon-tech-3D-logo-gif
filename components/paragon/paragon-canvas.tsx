@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react'
 import { display } from '@/app/fonts'
-import { LOOP_SECONDS, drawParagon } from '@/lib/paragon/render'
+import { LOOP_SECONDS, TEXT_LOOP_SECONDS, drawParagon } from '@/lib/paragon/render'
 import { cn } from '@/lib/utils'
 
 type ParagonCanvasProps = {
@@ -10,7 +10,7 @@ type ParagonCanvasProps = {
   samples?: number
   className?: string
   label?: string
-  circularText?: boolean
+  infinityText?: boolean
 }
 
 export function ParagonCanvas({
@@ -18,7 +18,7 @@ export function ParagonCanvas({
   samples = 360,
   className,
   label = 'Paragon Tech animated infinity ribbon',
-  circularText = false,
+  infinityText = false,
 }: ParagonCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
@@ -46,6 +46,7 @@ export function ParagonCanvas({
     const render = (now: number) => {
       if (visible && width > 0) {
         const phase = reducedMotion ? 0.12 : (now / 1000 / LOOP_SECONDS) % 1
+        const textPhase = reducedMotion ? 0 : (now / 1000 / TEXT_LOOP_SECONDS) % 1
         ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
         drawParagon(ctx, {
           width,
@@ -53,8 +54,9 @@ export function ParagonCanvas({
           phase,
           samples,
           minLineWidth: 0.55 / ratio + 0.15,
-          wordmarkFamily: variant === 'lockup' ? display.style.fontFamily : undefined,
-          circularText,
+          wordmarkFamily: variant === 'lockup' || infinityText ? display.style.fontFamily : undefined,
+          infinityText,
+          textPhase,
         })
       }
       frame = requestAnimationFrame(render)
@@ -74,13 +76,13 @@ export function ParagonCanvas({
       resizeObserver.disconnect()
       intersectionObserver.disconnect()
     }
-  }, [variant, samples, circularText])
+  }, [variant, samples, infinityText])
 
   return (
     <canvas
       ref={canvasRef}
       role="img"
-      aria-label={circularText ? 'Paragon Tech infinity mark encircled by moving circular text' : label}
+      aria-label={infinityText ? 'Paragon Tech infinity mark traced by moving infinity-shaped wordmark text' : label}
       className={cn('block size-full', className)}
     />
   )

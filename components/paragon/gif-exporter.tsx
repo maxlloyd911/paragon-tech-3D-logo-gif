@@ -5,11 +5,11 @@ import { GIFEncoder } from 'gifenc'
 import { Download, Loader2 } from 'lucide-react'
 import { display } from '@/app/fonts'
 import { Button } from '@/components/ui/button'
-import { LOOP_SECONDS, drawParagon } from '@/lib/paragon/render'
+import { LOOP_SECONDS, TEXT_LOOP_SECONDS, drawParagon } from '@/lib/paragon/render'
 
-const SIZE = 320
+const SIZE = 256
 const SUPERSAMPLE = 2
-const FRAMES = LOOP_SECONDS * 60
+const FRAMES = TEXT_LOOP_SECONDS * 60
 const LEVELS = 16
 const PALETTE = Array.from({ length: LEVELS }, (_, i) => {
   const value = Math.round((i * 255) / (LEVELS - 1))
@@ -41,10 +41,11 @@ async function encodeGif(onProgress: (value: number) => void) {
     drawParagon(largeCtx, {
       width: large.width,
       height: large.height,
-      phase: frame / FRAMES,
+      phase: ((frame / FRAMES) * (TEXT_LOOP_SECONDS / LOOP_SECONDS)) % 1,
+      textPhase: frame / FRAMES,
       samples: 300,
       minLineWidth: 1.1,
-      circularText: true,
+      infinityText: true,
       wordmarkFamily: family,
     })
     smallCtx.drawImage(large, 0, 0, SIZE, SIZE)
@@ -55,7 +56,7 @@ async function encodeGif(onProgress: (value: number) => void) {
     }
     encoder.writeFrame(indices, SIZE, SIZE, {
       palette: frame === 0 ? PALETTE : undefined,
-      delay: frame % 3 === 2 ? 10 : 20,
+      delay: frame % 3 === 2 ? 1 : 2,
       repeat: 0,
     })
     onProgress((frame + 1) / FRAMES)
@@ -85,10 +86,7 @@ export function GifExporter() {
   }, [file])
 
   const handleDownload = async () => {
-    if (file) {
-      triggerDownload(file.url)
-      return
-    }
+    setFile(null)
     setStatus('encoding')
     setProgress(0)
     try {
@@ -131,7 +129,7 @@ export function GifExporter() {
       <p className="text-sm leading-relaxed text-muted-foreground" aria-live="polite">
         {status === 'error'
           ? 'The GIF could not be rendered. Please try again.'
-          : `${SIZE}×${SIZE} px · ${LOOP_SECONDS}s seamless loop · 60 fps · ${LEVELS}-tone grayscale.`}
+          : `${SIZE}×${SIZE} px · ${TEXT_LOOP_SECONDS}s seamless loop · slow text orbit · 60 fps · ${LEVELS}-tone grayscale.`}
       </p>
     </div>
   )
