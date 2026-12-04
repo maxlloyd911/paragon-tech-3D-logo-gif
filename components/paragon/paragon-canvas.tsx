@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react'
 import { display } from '@/app/fonts'
-import { LOOP_SECONDS, TEXT_LOOP_SECONDS, drawParagon } from '@/lib/paragon/render'
+import { LOOP_SECONDS, drawParagon } from '@/lib/paragon/render'
 import { cn } from '@/lib/utils'
 
 type ParagonCanvasProps = {
@@ -46,7 +46,7 @@ export function ParagonCanvas({
     const render = (now: number) => {
       if (visible && width > 0) {
         const phase = reducedMotion ? 0.12 : (now / 1000 / LOOP_SECONDS) % 1
-        const textPhase = reducedMotion ? 0 : (now / 1000 / TEXT_LOOP_SECONDS) % 1
+        const textPhase = phase
         ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
         drawParagon(ctx, {
           width,

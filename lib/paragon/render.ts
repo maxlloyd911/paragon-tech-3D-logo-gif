@@ -1,5 +1,4 @@
 export const LOOP_SECONDS = 4
-export const TEXT_LOOP_SECONDS = 12
 export const WORDMARK = 'PARAGON TECH'
 
 const TAU = Math.PI * 2
@@ -246,9 +245,35 @@ function createInfinityGlyphLayout(
       distance: 0,
     }
   }
-  const path = Array.from({ length: INFINITY_PATH_SAMPLES + 1 }, (_, index) =>
+  const basePath = Array.from({ length: INFINITY_PATH_SAMPLES + 1 }, (_, index) =>
     project((TAU * index) / INFINITY_PATH_SAMPLES),
   )
+  const path = basePath.map((point, index) => {
+    const previous = basePath[(index - 1 + INFINITY_PATH_SAMPLES) % INFINITY_PATH_SAMPLES]
+    const next = basePath[(index + 1) % INFINITY_PATH_SAMPLES]
+    const tangentX = next.x - previous.x
+    const tangentY = next.y - previous.y
+    const tangentLength = Math.hypot(tangentX, tangentY) || 1
+    let normalX = -tangentY / tangentLength
+    let normalY = tangentX / tangentLength
+    const radialX = point.x - cx
+    const radialY = point.y - cy
+    if (normalX * radialX + normalY * radialY < 0) {
+      normalX *= -1
+      normalY *= -1
+    }
+    const theta = (TAU * index) / INFINITY_PATH_SAMPLES
+    const disturbance =
+      size *
+      (0.012 * Math.sin(3 * theta + TAU * markPhase) +
+        0.01 * Math.sin(5 * theta - 2 * TAU * markPhase) +
+        0.008 * Math.sin(2 * theta + 3 * TAU * markPhase))
+    return {
+      x: point.x + normalX * disturbance,
+      y: point.y + normalY * disturbance,
+      distance: 0,
+    }
+  })
 
   let length = 0
   for (let index = 1; index < path.length; index++) {

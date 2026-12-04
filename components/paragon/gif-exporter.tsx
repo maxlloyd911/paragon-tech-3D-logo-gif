@@ -5,11 +5,11 @@ import { GIFEncoder } from 'gifenc'
 import { Download, Loader2 } from 'lucide-react'
 import { display } from '@/app/fonts'
 import { Button } from '@/components/ui/button'
-import { LOOP_SECONDS, TEXT_LOOP_SECONDS, drawParagon } from '@/lib/paragon/render'
+import { LOOP_SECONDS, drawParagon } from '@/lib/paragon/render'
 
-const SIZE = 256
+const SIZE = 160
 const SUPERSAMPLE = 2
-const FRAMES = TEXT_LOOP_SECONDS * 60
+const FRAMES = LOOP_SECONDS * 60
 const LEVELS = 16
 const PALETTE = Array.from({ length: LEVELS }, (_, i) => {
   const value = Math.round((i * 255) / (LEVELS - 1))
@@ -41,7 +41,7 @@ async function encodeGif(onProgress: (value: number) => void) {
     drawParagon(largeCtx, {
       width: large.width,
       height: large.height,
-      phase: ((frame / FRAMES) * (TEXT_LOOP_SECONDS / LOOP_SECONDS)) % 1,
+      phase: frame / FRAMES,
       textPhase: frame / FRAMES,
       samples: 300,
       minLineWidth: 1.1,
@@ -129,7 +129,7 @@ export function GifExporter() {
       <p className="text-sm leading-relaxed text-muted-foreground" aria-live="polite">
         {status === 'error'
           ? 'The GIF could not be rendered. Please try again.'
-          : `${SIZE}×${SIZE} px · ${TEXT_LOOP_SECONDS}s seamless loop · slow text orbit · 60 fps · ${LEVELS}-tone grayscale.`}
+          : `${SIZE}×${SIZE} px · ${LOOP_SECONDS}s seamless synchronized loop · 60 fps · ${LEVELS}-tone grayscale · optimized for email.`}
       </p>
     </div>
   )
