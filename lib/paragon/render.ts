@@ -1,6 +1,13 @@
 export const LOOP_SECONDS = 4
 export const WORDMARK = 'PARAGON TECH'
 
+// Shared angular velocity (rad/s) for the infinity's flow and the text's travel: two revolutions per loop.
+export const S = (2 * Math.PI * 2) / LOOP_SECONDS
+// Minimum clearance margin between letters and the infinity ribbon, in units of the mark size.
+export const G_MIN = 0.008
+// Base offset gap of the text path from the infinity centerline, in units of the mark size.
+export const G_BASE = 0.12
+
 const TAU = Math.PI * 2
 const LINE_COUNT = 14
 const HALF_WIDTH = 0.17
@@ -190,195 +197,247 @@ export function drawWordmark(
   ctx.restore()
 }
 
-type InfinityGlyphLayout = {
-  characters: string[]
-  advances: number[]
-  fontSize: number
-  path: { x: number; y: number; distance: number }[]
-  length: number
-  crossings: { x: number; y: number }[]
-  crossingClearance: number
+type GlyphMetrics = { characters: string[]; advances: number[]; totalAdvance: number }
+type PathPoint = { x: number; y: number; distance: number }
+type PathLayout = { path: PathPoint[]; length: number; centerline: { x: number; y: number }[] }
+
+const glyphMetrics = new Map<string, GlyphMetrics>()
+const TEXT_REPEATS = 4
+const TEXT_TRACKING = 0.08
+const PATH_SAMPLES = 360
+const ENVELOPE_BINS = 720
+const SMOOTH_WINDOW = 60
+const DILATE_WINDOW = 60
+const RIBBON_EXTENT = HALF_WIDTH * 0.85
+const CAP_HALF_HEIGHT = 0.37
+const GLYPH_RADIUS = 0.5
+// Low-frequency exterior disturbance: amplitude (fraction of mark radius), integer wave number k, integer multiple of S.
+const DISTURBANCE = [
+  { amplitude: 0.02, k: 3, omega: 1 },
+  { amplitude: 0.02, k: 5, omega: -2 },
+  { amplitude: 0.02, k: 2, omega: 3 },
+]
+const DISTURBANCE_MAX = DISTURBANCE.reduce((sum, term) => sum + term.amplitude, 0)
+
+function disturbance(theta: number, psi: number) {
+  let total = 0
+  for (const term of DISTURBANCE) total += term.amplitude * Math.sin(term.k * theta + term.omega * psi)
+  return total
 }
 
-type InfinityGlyphMetrics = {
-  characters: string[]
-  advances: number[]
-  totalAdvance: number
-}
+function buildPath(
+  project: (theta: number) => { x: number; y: number },
+  cx: number,
+  cy: number,
+  size: number,
+  psi: number,
+  gap: number,
+  bounds?: { width: number; height: number; margin: number },
+): PathLayout {
+  const lobe = (from: number, to: number) =>
+    Array.from({ length: PATH_SAMPLES + 1 }, (_, j) => {
+      const theta = from + ((to - from) * j) / PATH_SAMPLES
+      return { theta, ...project(theta) }
+    })
+  const lobes = [lobe(-Math.PI / 2, Math.PI / 2), lobe(Math.PI / 2, (3 * Math.PI) / 2)]
 
-const infinityGlyphMetrics = new Map<string, InfinityGlyphMetrics>()
-const INFINITY_TEXT_REPEATS = 3
-const INFINITY_TEXT_TRACKING = 0.08
-const INFINITY_TEXT_ORBIT_SCALE = 1.3
-const INFINITY_TEXT_VERTICAL_SCALE = 1.75
-const INFINITY_TEXT_CROSSING_CLEARANCE = 0.42
-const INFINITY_PATH_SAMPLES = 720
-
-function createInfinityGlyphLayout(
-  ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  markPhase: number,
-  family: string,
-): InfinityGlyphLayout {
-  const cx = width / 2
-  const cy = height / 2
-  const angle = TAU * markPhase
-  const breathe = 1 + 0.055 * Math.sin(angle)
-  const rotate = makeRotation(
-    0.32 * Math.sin(angle),
-    0.34 + 0.12 * Math.cos(angle),
-    -0.12 + 0.04 * Math.sin(angle),
-  )
-  const size = Math.min(width * 0.335, height * 0.335) * breathe
-  const project = (t: number) => {
-    const point = curve(t)
-    const rotated = rotate([
-      point[0] * INFINITY_TEXT_ORBIT_SCALE,
-      point[1] * INFINITY_TEXT_ORBIT_SCALE * INFINITY_TEXT_VERTICAL_SCALE,
-      point[2] * INFINITY_TEXT_ORBIT_SCALE,
-    ])
-    const perspective = CAMERA_DISTANCE / (CAMERA_DISTANCE - rotated[2])
-    return {
-      x: cx + rotated[0] * size * perspective,
-      y: cy - rotated[1] * size * perspective,
-      distance: 0,
+  // P(theta, t) = L(theta) + (g + D(theta, t)) * N(theta), with N pointing away from the lobe centre.
+  const generated: { x: number; y: number }[] = []
+  const centerline: { x: number; y: number }[] = []
+  for (const points of lobes) {
+    const mx = points.reduce((sum, p) => sum + p.x, 0) / points.length
+    const my = points.reduce((sum, p) => sum + p.y, 0) / points.length
+    for (let j = 0; j < points.length; j++) {
+      const a = points[Math.max(0, j - 1)]
+      const b = points[Math.min(points.length - 1, j + 1)]
+      const tx = b.x - a.x
+      const ty = b.y - a.y
+      const tl = Math.hypot(tx, ty) || 1
+      let nx = -ty / tl
+      let ny = tx / tl
+      if (nx * (points[j].x - mx) + ny * (points[j].y - my) < 0) {
+        nx = -nx
+        ny = -ny
+      }
+      const offset = gap + size * disturbance(points[j].theta, psi)
+      let gx = points[j].x + nx * offset
+      let gy = points[j].y + ny * offset
+      if (bounds) {
+        gx = Math.min(bounds.width - bounds.margin, Math.max(bounds.margin, gx))
+        gy = Math.min(bounds.height - bounds.margin, Math.max(bounds.margin, gy))
+      }
+      generated.push({ x: gx, y: gy })
+      centerline.push({ x: points[j].x, y: points[j].y })
     }
   }
-  const basePath = Array.from({ length: INFINITY_PATH_SAMPLES + 1 }, (_, index) =>
-    project((TAU * index) / INFINITY_PATH_SAMPLES),
-  )
-  const path = basePath.map((point, index) => {
-    const previous = basePath[(index - 1 + INFINITY_PATH_SAMPLES) % INFINITY_PATH_SAMPLES]
-    const next = basePath[(index + 1) % INFINITY_PATH_SAMPLES]
-    const tangentX = next.x - previous.x
-    const tangentY = next.y - previous.y
-    const tangentLength = Math.hypot(tangentX, tangentY) || 1
-    let normalX = -tangentY / tangentLength
-    let normalY = tangentX / tangentLength
-    const radialX = point.x - cx
-    const radialY = point.y - cy
-    if (normalX * radialX + normalY * radialY < 0) {
-      normalX *= -1
-      normalY *= -1
+
+  // The outer loop of the generated points is their convex hull: one non-crossing curve that never folds back
+  // on itself at the waist, so letters cannot pile up there.
+  const sorted = generated.slice().sort((p, q) => p.x - q.x || p.y - q.y)
+  const turn = (o: { x: number; y: number }, p: { x: number; y: number }, q: { x: number; y: number }) =>
+    (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x)
+  const half = (points: { x: number; y: number }[]) => {
+    const chain: { x: number; y: number }[] = []
+    for (const point of points) {
+      while (chain.length >= 2 && turn(chain[chain.length - 2], chain[chain.length - 1], point) <= 0) chain.pop()
+      chain.push(point)
     }
-    const theta = (TAU * index) / INFINITY_PATH_SAMPLES
-    const disturbance =
-      size *
-      (0.012 * Math.sin(3 * theta + TAU * markPhase) +
-        0.01 * Math.sin(5 * theta - 2 * TAU * markPhase) +
-        0.008 * Math.sin(2 * theta + 3 * TAU * markPhase))
-    return {
-      x: point.x + normalX * disturbance,
-      y: point.y + normalY * disturbance,
-      distance: 0,
+    chain.pop()
+    return chain
+  }
+  const hull = [...half(sorted), ...half(sorted.slice().reverse())]
+  const filled = Array.from({ length: ENVELOPE_BINS }, (_, i) => {
+    const phi = -Math.PI + (TAU * (i + 0.5)) / ENVELOPE_BINS
+    const ux = Math.cos(phi)
+    const uy = Math.sin(phi)
+    let best = 0
+    for (let j = 0; j < hull.length; j++) {
+      const p0 = hull[j]
+      const p1 = hull[(j + 1) % hull.length]
+      const ex = p1.x - p0.x
+      const ey = p1.y - p0.y
+      const den = ux * ey - uy * ex
+      if (Math.abs(den) < 1e-9) continue
+      const ox = p0.x - cx
+      const oy = p0.y - cy
+      const t = (ox * ey - oy * ex) / den
+      const w = (ox * uy - oy * ux) / den
+      if (t > 0 && w >= -1e-6 && w <= 1 + 1e-6) best = Math.max(best, t)
     }
+    return best
   })
 
+  // Dilate then average with the same window: smooth, and never closer to the figure than the generated points.
+  const wrap = (i: number) => (i + ENVELOPE_BINS) % ENVELOPE_BINS
+  const dilated = filled.map((_, i) => {
+    let m = 0
+    for (let w = -DILATE_WINDOW; w <= DILATE_WINDOW; w++) m = Math.max(m, filled[wrap(i + w)])
+    return m
+  })
+  const smooth = dilated.map((_, i) => {
+    let sum = 0
+    for (let w = -SMOOTH_WINDOW; w <= SMOOTH_WINDOW; w++) sum += dilated[wrap(i + w)]
+    return sum / (2 * SMOOTH_WINDOW + 1)
+  })
+
+  // Increasing angle runs clockwise on screen, so glyph tops face outward.
+  const path: PathPoint[] = Array.from({ length: ENVELOPE_BINS + 1 }, (_, i) => {
+    const phi = -Math.PI + (TAU * i) / ENVELOPE_BINS
+    const r = smooth[i % ENVELOPE_BINS]
+    return { x: cx + r * Math.cos(phi), y: cy + r * Math.sin(phi), distance: 0 }
+  })
   let length = 0
-  for (let index = 1; index < path.length; index++) {
-    length += Math.hypot(path[index].x - path[index - 1].x, path[index].y - path[index - 1].y)
-    path[index].distance = length
+  for (let j = 1; j < path.length; j++) {
+    length += Math.hypot(path[j].x - path[j - 1].x, path[j].y - path[j - 1].y)
+    path[j].distance = length
   }
-
-  let metrics = infinityGlyphMetrics.get(family)
-  if (!metrics) {
-    ctx.save()
-    ctx.font = `800 100px ${family}`
-    const characters = [...(`${WORDMARK} • `.repeat(INFINITY_TEXT_REPEATS))]
-    const advances = characters.map(
-      (character) => ctx.measureText(character).width + 100 * INFINITY_TEXT_TRACKING,
-    )
-    ctx.restore()
-    metrics = {
-      characters,
-      advances,
-      totalAdvance: advances.reduce((sum, advance) => sum + advance, 0),
-    }
-    if (infinityGlyphMetrics.size >= 24) infinityGlyphMetrics.clear()
-    infinityGlyphMetrics.set(family, metrics)
-  }
-
-  return {
-    ...metrics,
-    fontSize: (length * 0.92 * 100) / metrics.totalAdvance,
-    path,
-    length,
-    crossings: [project(Math.PI / 2), project((3 * Math.PI) / 2)],
-    crossingClearance: size * INFINITY_TEXT_CROSSING_CLEARANCE,
-  }
+  return { path, length, centerline }
 }
 
-function pointAtDistance(layout: InfinityGlyphLayout, distance: number) {
-  const normalizedDistance = ((distance % layout.length) + layout.length) % layout.length
+function pointAtDistance(path: PathPoint[], length: number, distance: number) {
+  const d = ((distance % length) + length) % length
   let low = 0
-  let high = layout.path.length - 1
-
+  let high = path.length - 1
   while (high - low > 1) {
-    const middle = Math.floor((low + high) / 2)
-    if (layout.path[middle].distance < normalizedDistance) low = middle
-    else high = middle
+    const mid = (low + high) >> 1
+    if (path[mid].distance < d) low = mid
+    else high = mid
   }
-
-  const start = layout.path[low]
-  const end = layout.path[high]
-  const segmentLength = end.distance - start.distance || 1
-  const progress = (normalizedDistance - start.distance) / segmentLength
-
-  return {
-    x: start.x + (end.x - start.x) * progress,
-    y: start.y + (end.y - start.y) * progress,
-    angle: Math.atan2(end.y - start.y, end.x - start.x),
-  }
+  const a = path[low]
+  const b = path[high]
+  const progress = (d - a.distance) / (b.distance - a.distance || 1)
+  return { x: a.x + (b.x - a.x) * progress, y: a.y + (b.y - a.y) * progress, angle: Math.atan2(b.y - a.y, b.x - a.x) }
 }
 
 export function drawInfinityWordmark(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
-  markPhase: number,
-  textPhase: number,
+  flow: number,
   family: string,
 ) {
-  const layout = createInfinityGlyphLayout(ctx, width, height, markPhase, family)
+  const cx = width / 2
+  const cy = height / 2
+  const psi = TAU * flow
+  const angle = psi
+  const breathe = 1 + 0.055 * Math.sin(angle)
+  const rotate = makeRotation(0.32 * Math.sin(angle), 0.34 + 0.12 * Math.cos(angle), -0.12 + 0.04 * Math.sin(angle))
+  const size = Math.min(width * 0.335, height * 0.335) * breathe
+  const project = (theta: number) => {
+    const r = rotate(curve(theta))
+    const k = CAMERA_DISTANCE / (CAMERA_DISTANCE - r[2])
+    return { x: cx + r[0] * size * k, y: cy - r[1] * size * k }
+  }
+
+  let metrics = glyphMetrics.get(family)
+  if (!metrics) {
+    ctx.save()
+    ctx.font = `800 100px ${family}`
+    const characters = [...`${WORDMARK} • `.repeat(TEXT_REPEATS)]
+    const advances = characters.map((c) => ctx.measureText(c).width + 100 * TEXT_TRACKING)
+    ctx.restore()
+    metrics = { characters, advances, totalAdvance: advances.reduce((sum, a) => sum + a, 0) }
+    if (glyphMetrics.size >= 24) glyphMetrics.clear()
+    glyphMetrics.set(family, metrics)
+  }
+
+  const ribbon = size * RIBBON_EXTENT
+  const dMax = size * DISTURBANCE_MAX
+  const sizing = buildPath(project, cx, cy, size, psi, ribbon + dMax + size * G_MIN)
+  const fontSize = (sizing.length * 1.1 * 100) / metrics.totalAdvance
+
+  const gMin = ribbon + fontSize * CAP_HALF_HEIGHT + size * G_MIN
+  const gEff = Math.max(size * G_BASE, gMin + dMax)
+  const { path, length, centerline } = buildPath(project, cx, cy, size, psi, gEff, { width, height, margin: fontSize * GLYPH_RADIUS })
+
+  const spacing = length / ((metrics.totalAdvance * fontSize) / 100)
+  const required = ribbon + fontSize * GLYPH_RADIUS + size * G_MIN
+  const fadeBand = size * 0.03
 
   ctx.save()
-  ctx.font = `800 ${layout.fontSize}px ${family}`
+  ctx.font = `800 ${fontSize}px ${family}`
   ctx.fillStyle = '#ffffff'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
 
+  const travel = length * flow
   let distance = 0
-  for (let index = 0; index < layout.characters.length; index++) {
-    const advance = layout.advances[index] * layout.fontSize / 100
-    const point = pointAtDistance(layout, distance + advance / 2 + layout.length * textPhase)
+  for (let index = 0; index < metrics.characters.length; index++) {
+    const advance = ((metrics.advances[index] * fontSize) / 100) * spacing
+    const point = pointAtDistance(path, length, distance + advance / 2 + travel)
+    distance += advance
+
+    let nearest = Infinity
+    for (let j = 0; j < centerline.length; j += 3) {
+      const d = Math.hypot(point.x - centerline[j].x, point.y - centerline[j].y)
+      if (d < nearest) nearest = d
+    }
+    const visibility = Math.min(1, Math.max(0, (nearest - required) / fadeBand))
+    if (visibility <= 0) continue
+
     ctx.save()
+    ctx.globalAlpha = visibility
     ctx.translate(point.x, point.y)
     ctx.rotate(point.angle)
-    if (
-      layout.crossings.every(
-        (crossing) => Math.hypot(point.x - crossing.x, point.y - crossing.y) >= layout.crossingClearance,
-      )
-    ) {
-      ctx.fillText(layout.characters[index], 0, 0)
-    }
+    ctx.fillText(metrics.characters[index], 0, 0)
     ctx.restore()
-    distance += advance
   }
   ctx.restore()
 }
 
 export function drawParagon(ctx: CanvasRenderingContext2D, options: DrawOptions) {
-  const { width, height, phase, samples, wordmarkFamily, minLineWidth, infinityText, textPhase } = options
+  const { width, height, phase, samples, wordmarkFamily, minLineWidth, infinityText } = options
   ctx.fillStyle = '#000000'
   ctx.fillRect(0, 0, width, height)
 
   if (infinityText) {
+    // One shared clock: psi = S * t drives both the infinity's flow and the text's travel.
+    const flow = (S * phase * LOOP_SECONDS) / TAU
     const size = wordmarkFamily
       ? Math.min(width * 0.335, height * 0.335)
       : Math.min(width * 0.37, height * 0.62)
-    drawMark(ctx, width / 2, height / 2, size, phase, samples, minLineWidth)
-    drawInfinityWordmark(ctx, width, height, phase, textPhase ?? phase, wordmarkFamily ?? 'Arial, sans-serif')
+    drawMark(ctx, width / 2, height / 2, size, flow, samples, minLineWidth)
+    drawInfinityWordmark(ctx, width, height, flow, wordmarkFamily ?? 'Arial, sans-serif')
     return
   }
 
