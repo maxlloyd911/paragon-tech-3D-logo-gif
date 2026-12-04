@@ -10,6 +10,7 @@ type ParagonCanvasProps = {
   samples?: number
   className?: string
   label?: string
+  circularText?: boolean
 }
 
 export function ParagonCanvas({
@@ -17,6 +18,7 @@ export function ParagonCanvas({
   samples = 360,
   className,
   label = 'Paragon Tech animated infinity ribbon',
+  circularText = false,
 }: ParagonCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
@@ -52,6 +54,7 @@ export function ParagonCanvas({
           samples,
           minLineWidth: 0.55 / ratio + 0.15,
           wordmarkFamily: variant === 'lockup' ? display.style.fontFamily : undefined,
+          circularText,
         })
       }
       frame = requestAnimationFrame(render)
@@ -71,7 +74,14 @@ export function ParagonCanvas({
       resizeObserver.disconnect()
       intersectionObserver.disconnect()
     }
-  }, [variant, samples])
+  }, [variant, samples, circularText])
 
-  return <canvas ref={canvasRef} role="img" aria-label={label} className={cn('block size-full', className)} />
+  return (
+    <canvas
+      ref={canvasRef}
+      role="img"
+      aria-label={circularText ? 'Paragon Tech infinity mark encircled by moving circular text' : label}
+      className={cn('block size-full', className)}
+    />
+  )
 }

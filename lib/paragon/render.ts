@@ -17,6 +17,7 @@ export type DrawOptions = {
   samples?: number
   wordmarkFamily?: string
   minLineWidth?: number
+  circularText?: boolean
 }
 
 function curve(t: number): Vec3 {
@@ -188,10 +189,59 @@ export function drawWordmark(
   ctx.restore()
 }
 
+export function drawCircularWordmark(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  phase: number,
+  family: string,
+) {
+  const diameter = Math.min(width, height)
+  const radius = diameter * 0.475
+  const cx = width / 2
+  const cy = height / 2
+  const phrase = `${WORDMARK}  •  `
+  const repeated = phrase.repeat(6)
+  const tracking = 0.12
+
+  ctx.save()
+  ctx.font = `700 100px ${family}`
+  const advances = [...repeated].map((character) => ctx.measureText(character).width + 100 * tracking)
+  const totalAdvance = advances.reduce((sum, advance) => sum + advance, 0)
+  const fontSize = (radius * Math.PI * 2 * 0.985 * 100) / totalAdvance
+  ctx.font = `700 ${fontSize}px ${family}`
+  ctx.fillStyle = '#ffffff'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+
+  const rotation = -Math.PI / 2 + Math.PI * 2 * phase
+  let distance = 0
+  for (let index = 0; index < repeated.length; index++) {
+    const advance = advances[index] * fontSize / 100
+    const angle = rotation + (distance + advance / 2) / radius
+    ctx.save()
+    ctx.translate(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius)
+    ctx.rotate(angle + Math.PI / 2)
+    ctx.fillText(repeated[index], 0, 0)
+    ctx.restore()
+    distance += advance
+  }
+  ctx.restore()
+}
+
 export function drawParagon(ctx: CanvasRenderingContext2D, options: DrawOptions) {
-  const { width, height, phase, samples, wordmarkFamily, minLineWidth } = options
+  const { width, height, phase, samples, wordmarkFamily, minLineWidth, circularText } = options
   ctx.fillStyle = '#000000'
   ctx.fillRect(0, 0, width, height)
+
+  if (circularText) {
+    const size = wordmarkFamily
+      ? Math.min(width * 0.335, height * 0.335)
+      : Math.min(width * 0.37, height * 0.62)
+    drawMark(ctx, width / 2, height / 2, size, phase, samples, minLineWidth)
+    drawCircularWordmark(ctx, width, height, phase, wordmarkFamily ?? 'Arial, sans-serif')
+    return
+  }
 
   if (wordmarkFamily) {
     const size = Math.min(width * 0.335, height * 0.335)

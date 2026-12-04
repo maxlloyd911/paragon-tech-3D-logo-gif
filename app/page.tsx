@@ -16,8 +16,8 @@ export default function Page() {
           aria-labelledby="wordmark"
           className="flex min-h-[78vh] flex-col items-center justify-center px-6 pb-16"
         >
-          <div className="aspect-[16/10] w-full max-w-5xl">
-            <ParagonCanvas />
+          <div className="aspect-square w-full max-w-5xl">
+            <ParagonCanvas circularText />
           </div>
           <h1
             id="wordmark"
@@ -32,7 +32,7 @@ export default function Page() {
           className="flex flex-col gap-12 border-t border-border px-6 py-16 md:px-10 lg:flex-row lg:items-center lg:gap-20"
         >
           <div className="aspect-square w-full max-w-md self-center border border-border lg:self-auto">
-            <ParagonCanvas variant="lockup" samples={300} />
+              <ParagonCanvas variant="lockup" samples={300} circularText />
           </div>
 
           <div className="flex max-w-xl flex-col gap-10">
@@ -50,19 +50,19 @@ export default function Page() {
             <div className="flex items-end gap-6">
               <figure className="flex flex-col gap-3">
                 <div className="size-12 overflow-hidden rounded-full border border-border">
-                  <ParagonCanvas variant="lockup" samples={140} />
+                  <ParagonCanvas variant="lockup" samples={140} circularText />
                 </div>
                 <figcaption className="font-mono text-xs text-muted-foreground">48</figcaption>
               </figure>
               <figure className="flex flex-col gap-3">
                 <div className="size-24 overflow-hidden rounded-full border border-border">
-                  <ParagonCanvas variant="lockup" samples={200} />
+                  <ParagonCanvas variant="lockup" samples={200} circularText />
                 </div>
                 <figcaption className="font-mono text-xs text-muted-foreground">96</figcaption>
               </figure>
               <figure className="flex flex-col gap-3">
                 <div className="size-24 border border-border">
-                  <ParagonCanvas variant="lockup" samples={200} />
+                  <ParagonCanvas variant="lockup" samples={200} circularText />
                 </div>
                 <figcaption className="font-mono text-xs text-muted-foreground">96 square</figcaption>
               </figure>

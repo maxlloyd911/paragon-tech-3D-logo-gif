@@ -7,11 +7,10 @@ import { display } from '@/app/fonts'
 import { Button } from '@/components/ui/button'
 import { LOOP_SECONDS, drawParagon } from '@/lib/paragon/render'
 
-const SIZE = 200
+const SIZE = 160
 const SUPERSAMPLE = 2
-const FRAME_DELAY_MS = 50
-const FRAMES = (LOOP_SECONDS * 1000) / FRAME_DELAY_MS
-const LEVELS = 32
+const FRAMES = LOOP_SECONDS * 60
+const LEVELS = 16
 const PALETTE = Array.from({ length: LEVELS }, (_, i) => {
   const value = Math.round((i * 255) / (LEVELS - 1))
   return [value, value, value]
@@ -45,6 +44,7 @@ async function encodeGif(onProgress: (value: number) => void) {
       phase: frame / FRAMES,
       samples: 300,
       minLineWidth: 1.1,
+      circularText: true,
       wordmarkFamily: family,
     })
     smallCtx.drawImage(large, 0, 0, SIZE, SIZE)
@@ -55,7 +55,7 @@ async function encodeGif(onProgress: (value: number) => void) {
     }
     encoder.writeFrame(indices, SIZE, SIZE, {
       palette: frame === 0 ? PALETTE : undefined,
-      delay: FRAME_DELAY_MS,
+      delay: frame % 3 === 2 ? 10 : 20,
       repeat: 0,
     })
     onProgress((frame + 1) / FRAMES)
@@ -131,7 +131,7 @@ export function GifExporter() {
       <p className="text-sm leading-relaxed text-muted-foreground" aria-live="polite">
         {status === 'error'
           ? 'The GIF could not be rendered. Please try again.'
-          : `${SIZE}×${SIZE} px · ${LOOP_SECONDS}s seamless loop · ${FRAMES} frames · ${LEVELS}-tone grayscale.`}
+          : `${SIZE}×${SIZE} px · ${LOOP_SECONDS}s seamless loop · 60 fps · ${LEVELS}-tone grayscale.`}
       </p>
     </div>
   )
