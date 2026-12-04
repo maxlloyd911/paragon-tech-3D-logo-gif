@@ -1,10 +1,10 @@
-export const LOOP_SECONDS = 4
+export const T = 2
+export const LOOP_SECONDS = T
 export const WORDMARK = 'PARAGON TECH'
 
-// Shared angular velocity (rad/s) for the infinity's flow and the text's travel: two revolutions per loop.
-export const S = (2 * Math.PI * 2) / LOOP_SECONDS
-// Minimum clearance margin between letters and the infinity ribbon, in units of the mark size.
-export const G_MIN = 0.008
+const S = (2 * Math.PI) / T
+// Minimum exterior clearance, measured in units of the mark size.
+export const g_min = 0.008
 // Base offset gap of the text path from the infinity centerline, in units of the mark size.
 export const G_BASE = 0.12
 
@@ -20,12 +20,11 @@ type Vec3 = [number, number, number]
 export type DrawOptions = {
   width: number
   height: number
-  phase: number
+  t: number
   samples?: number
   wordmarkFamily?: string
   minLineWidth?: number
   infinityText?: boolean
-  textPhase?: number
 }
 
 function curve(t: number): Vec3 {
@@ -204,18 +203,18 @@ type PathLayout = { path: PathPoint[]; length: number; centerline: { x: number; 
 const glyphMetrics = new Map<string, GlyphMetrics>()
 const TEXT_REPEATS = 4
 const TEXT_TRACKING = 0.08
-const PATH_SAMPLES = 360
-const ENVELOPE_BINS = 720
-const SMOOTH_WINDOW = 60
-const DILATE_WINDOW = 60
-const RIBBON_EXTENT = HALF_WIDTH * 0.85
+const PATH_SAMPLES = 1024
+const ENVELOPE_BINS = 1024
+const SMOOTH_WINDOW = 4
+const DILATE_WINDOW = 4
+const RIBBON_EXTENT = HALF_WIDTH + 0.035
 const CAP_HALF_HEIGHT = 0.37
 const GLYPH_RADIUS = 0.5
 // Low-frequency exterior disturbance: amplitude (fraction of mark radius), integer wave number k, integer multiple of S.
 const DISTURBANCE = [
-  { amplitude: 0.02, k: 3, omega: 1 },
-  { amplitude: 0.02, k: 5, omega: -2 },
-  { amplitude: 0.02, k: 2, omega: 3 },
+  { amplitude: 0.02, k: 2, omega: 1 },
+  { amplitude: 0.02, k: 3, omega: -2 },
+  { amplitude: 0.02, k: 5, omega: 3 },
 ]
 const DISTURBANCE_MAX = DISTURBANCE.reduce((sum, term) => sum + term.amplitude, 0)
 
@@ -232,7 +231,6 @@ function buildPath(
   size: number,
   psi: number,
   gap: number,
-  bounds?: { width: number; height: number; margin: number },
 ): PathLayout {
   const lobe = (from: number, to: number) =>
     Array.from({ length: PATH_SAMPLES + 1 }, (_, j) => {
@@ -260,63 +258,49 @@ function buildPath(
         ny = -ny
       }
       const offset = gap + size * disturbance(points[j].theta, psi)
-      let gx = points[j].x + nx * offset
-      let gy = points[j].y + ny * offset
-      if (bounds) {
-        gx = Math.min(bounds.width - bounds.margin, Math.max(bounds.margin, gx))
-        gy = Math.min(bounds.height - bounds.margin, Math.max(bounds.margin, gy))
-      }
-      generated.push({ x: gx, y: gy })
+      generated.push({ x: points[j].x + nx * offset, y: points[j].y + ny * offset })
       centerline.push({ x: points[j].x, y: points[j].y })
     }
   }
 
-  // The outer loop of the generated points is their convex hull: one non-crossing curve that never folds back
-  // on itself at the waist, so letters cannot pile up there.
-  const sorted = generated.slice().sort((p, q) => p.x - q.x || p.y - q.y)
-  const turn = (o: { x: number; y: number }, p: { x: number; y: number }, q: { x: number; y: number }) =>
-    (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x)
-  const half = (points: { x: number; y: number }[]) => {
-    const chain: { x: number; y: number }[] = []
-    for (const point of points) {
-      while (chain.length >= 2 && turn(chain[chain.length - 2], chain[chain.length - 1], point) <= 0) chain.pop()
-      chain.push(point)
-    }
-    chain.pop()
-    return chain
+  // A conservative radial envelope joins the two lobes without allowing their disturbed contours to cross.
+  const radii = new Array<number>(ENVELOPE_BINS).fill(-1)
+  for (const point of generated) {
+    const dx = point.x - cx
+    const dy = point.y - cy
+    const angle = Math.atan2(dy, dx)
+    const bin = Math.floor(((angle + Math.PI) / TAU) * ENVELOPE_BINS) % ENVELOPE_BINS
+    radii[bin] = Math.max(radii[bin], Math.hypot(dx, dy))
   }
-  const hull = [...half(sorted), ...half(sorted.slice().reverse())]
-  const filled = Array.from({ length: ENVELOPE_BINS }, (_, i) => {
-    const phi = -Math.PI + (TAU * (i + 0.5)) / ENVELOPE_BINS
-    const ux = Math.cos(phi)
-    const uy = Math.sin(phi)
-    let best = 0
-    for (let j = 0; j < hull.length; j++) {
-      const p0 = hull[j]
-      const p1 = hull[(j + 1) % hull.length]
-      const ex = p1.x - p0.x
-      const ey = p1.y - p0.y
-      const den = ux * ey - uy * ex
-      if (Math.abs(den) < 1e-9) continue
-      const ox = p0.x - cx
-      const oy = p0.y - cy
-      const t = (ox * ey - oy * ex) / den
-      const w = (ox * uy - oy * ux) / den
-      if (t > 0 && w >= -1e-6 && w <= 1 + 1e-6) best = Math.max(best, t)
+  const known = radii.map((radius, index) => (radius >= 0 ? index : -1)).filter((index) => index >= 0)
+  const filled = radii.slice()
+  for (let index = 0; index < ENVELOPE_BINS; index++) {
+    if (radii[index] >= 0) continue
+    let previous = known.length - 1
+    for (let slot = 0; slot < known.length; slot++) {
+      if (known[slot] < index) previous = slot
+      else break
     }
-    return best
-  })
+    const next = (previous + 1) % known.length
+    const start = known[previous]
+    const end = known[next]
+    const span = (end - start + ENVELOPE_BINS) % ENVELOPE_BINS || ENVELOPE_BINS
+    const offset = (index - start + ENVELOPE_BINS) % ENVELOPE_BINS
+    filled[index] = radii[start] + (radii[end] - radii[start]) * (offset / span)
+  }
 
-  // Dilate then average with the same window: smooth, and never closer to the figure than the generated points.
-  const wrap = (i: number) => (i + ENVELOPE_BINS) % ENVELOPE_BINS
-  const dilated = filled.map((_, i) => {
-    let m = 0
-    for (let w = -DILATE_WINDOW; w <= DILATE_WINDOW; w++) m = Math.max(m, filled[wrap(i + w)])
-    return m
+  // Dilation preserves the conservative clearance before the contour is smoothed.
+  const wrap = (index: number) => (index + ENVELOPE_BINS) % ENVELOPE_BINS
+  const dilated = filled.map((_, index) => {
+    let maximum = 0
+    for (let offset = -DILATE_WINDOW; offset <= DILATE_WINDOW; offset++) {
+      maximum = Math.max(maximum, filled[wrap(index + offset)])
+    }
+    return maximum
   })
-  const smooth = dilated.map((_, i) => {
+  const smooth = dilated.map((_, index) => {
     let sum = 0
-    for (let w = -SMOOTH_WINDOW; w <= SMOOTH_WINDOW; w++) sum += dilated[wrap(i + w)]
+    for (let offset = -SMOOTH_WINDOW; offset <= SMOOTH_WINDOW; offset++) sum += dilated[wrap(index + offset)]
     return sum / (2 * SMOOTH_WINDOW + 1)
   })
 
@@ -332,6 +316,21 @@ function buildPath(
     path[j].distance = length
   }
   return { path, length, centerline }
+}
+
+function expandPath(layout: PathLayout, cx: number, cy: number, expansion: number): PathLayout {
+  const path = layout.path.map((point) => {
+    const dx = point.x - cx
+    const dy = point.y - cy
+    const radius = Math.hypot(dx, dy) || 1
+    return { x: point.x + (dx / radius) * expansion, y: point.y + (dy / radius) * expansion, distance: 0 }
+  })
+  let length = 0
+  for (let index = 1; index < path.length; index++) {
+    length += Math.hypot(path[index].x - path[index - 1].x, path[index].y - path[index - 1].y)
+    path[index].distance = length
+  }
+  return { ...layout, path, length }
 }
 
 function pointAtDistance(path: PathPoint[], length: number, distance: number) {
@@ -353,12 +352,13 @@ export function drawInfinityWordmark(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
-  flow: number,
+  t: number,
   family: string,
 ) {
   const cx = width / 2
   const cy = height / 2
-  const psi = TAU * flow
+  const psi = S * t
+  const flow = (t / T) % 1
   const angle = psi
   const breathe = 1 + 0.055 * Math.sin(angle)
   const rotate = makeRotation(0.32 * Math.sin(angle), 0.34 + 0.12 * Math.cos(angle), -0.12 + 0.04 * Math.sin(angle))
@@ -383,17 +383,16 @@ export function drawInfinityWordmark(
 
   const ribbon = size * RIBBON_EXTENT
   const dMax = size * DISTURBANCE_MAX
-  const sizing = buildPath(project, cx, cy, size, psi, ribbon + dMax + size * G_MIN)
-  const fontSize = (sizing.length * 1.1 * 100) / metrics.totalAdvance
+  const sampledGap = ribbon + dMax + size * g_min
+  const sampled = buildPath(project, cx, cy, size, psi, sampledGap)
+  const fontSize = (sampled.length * 1.1 * 100) / metrics.totalAdvance
 
-  const gMin = ribbon + fontSize * CAP_HALF_HEIGHT + size * G_MIN
-  const gEff = Math.max(size * G_BASE, gMin + dMax)
-  const { path, length, centerline } = buildPath(project, cx, cy, size, psi, gEff, { width, height, margin: fontSize * GLYPH_RADIUS })
+  const minimumGap = ribbon + fontSize * CAP_HALF_HEIGHT + size * g_min
+  const gEff = Math.max(size * G_BASE, minimumGap + dMax)
+  const { path, length, centerline } = expandPath(sampled, cx, cy, gEff - sampledGap)
 
   const spacing = length / ((metrics.totalAdvance * fontSize) / 100)
-  const required = ribbon + fontSize * GLYPH_RADIUS + size * G_MIN
-  const fadeBand = size * 0.03
-
+  const required = ribbon + fontSize * GLYPH_RADIUS + size * g_min
   ctx.save()
   ctx.font = `800 ${fontSize}px ${family}`
   ctx.fillStyle = '#ffffff'
@@ -412,11 +411,9 @@ export function drawInfinityWordmark(
       const d = Math.hypot(point.x - centerline[j].x, point.y - centerline[j].y)
       if (d < nearest) nearest = d
     }
-    const visibility = Math.min(1, Math.max(0, (nearest - required) / fadeBand))
-    if (visibility <= 0) continue
+    if (nearest < required) continue
 
     ctx.save()
-    ctx.globalAlpha = visibility
     ctx.translate(point.x, point.y)
     ctx.rotate(point.angle)
     ctx.fillText(metrics.characters[index], 0, 0)
@@ -425,19 +422,19 @@ export function drawInfinityWordmark(
   ctx.restore()
 }
 
-export function drawParagon(ctx: CanvasRenderingContext2D, options: DrawOptions) {
-  const { width, height, phase, samples, wordmarkFamily, minLineWidth, infinityText } = options
+export function renderFrame(ctx: CanvasRenderingContext2D, options: DrawOptions) {
+  const { width, height, t, samples, wordmarkFamily, minLineWidth, infinityText } = options
+  const phase = (t / T) % 1
   ctx.fillStyle = '#000000'
   ctx.fillRect(0, 0, width, height)
 
   if (infinityText) {
-    // One shared clock: psi = S * t drives both the infinity's flow and the text's travel.
-    const flow = (S * phase * LOOP_SECONDS) / TAU
+    const flow = (S * t) / TAU
     const size = wordmarkFamily
       ? Math.min(width * 0.335, height * 0.335)
       : Math.min(width * 0.37, height * 0.62)
     drawMark(ctx, width / 2, height / 2, size, flow, samples, minLineWidth)
-    drawInfinityWordmark(ctx, width, height, flow, wordmarkFamily ?? 'Arial, sans-serif')
+    drawInfinityWordmark(ctx, width, height, t, wordmarkFamily ?? 'Arial, sans-serif')
     return
   }
 
