@@ -7,7 +7,7 @@ import { display } from '@/app/fonts'
 import { Button } from '@/components/ui/button'
 import { LOOP_SECONDS, drawParagon } from '@/lib/paragon/render'
 
-const SIZE = 160
+const SIZE = 320
 const SUPERSAMPLE = 2
 const FRAMES = LOOP_SECONDS * 60
 const LEVELS = 16
