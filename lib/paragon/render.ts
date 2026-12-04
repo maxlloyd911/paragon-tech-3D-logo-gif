@@ -189,6 +189,14 @@ export function drawWordmark(
   ctx.restore()
 }
 
+type CircularGlyphLayout = {
+  characters: string[]
+  advances: number[]
+  fontSize: number
+}
+
+const circularGlyphLayouts = new Map<string, CircularGlyphLayout>()
+
 export function drawCircularWordmark(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -203,26 +211,38 @@ export function drawCircularWordmark(
   const phrase = `${WORDMARK}  •  `
   const repeated = phrase.repeat(6)
   const tracking = 0.12
+  const key = `${family}:${diameter}`
 
   ctx.save()
-  ctx.font = `700 100px ${family}`
-  const advances = [...repeated].map((character) => ctx.measureText(character).width + 100 * tracking)
-  const totalAdvance = advances.reduce((sum, advance) => sum + advance, 0)
-  const fontSize = (radius * Math.PI * 2 * 0.985 * 100) / totalAdvance
-  ctx.font = `700 ${fontSize}px ${family}`
+  let layout = circularGlyphLayouts.get(key)
+  if (!layout) {
+    ctx.font = `700 100px ${family}`
+    const characters = [...repeated]
+    const advances = characters.map((character) => ctx.measureText(character).width + 100 * tracking)
+    const totalAdvance = advances.reduce((sum, advance) => sum + advance, 0)
+    layout = {
+      characters,
+      advances,
+      fontSize: (radius * Math.PI * 2 * 0.985 * 100) / totalAdvance,
+    }
+    if (circularGlyphLayouts.size >= 24) circularGlyphLayouts.clear()
+    circularGlyphLayouts.set(key, layout)
+  }
+
+  ctx.font = `700 ${layout.fontSize}px ${family}`
   ctx.fillStyle = '#ffffff'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
 
   const rotation = -Math.PI / 2 + Math.PI * 2 * phase
   let distance = 0
-  for (let index = 0; index < repeated.length; index++) {
-    const advance = advances[index] * fontSize / 100
+  for (let index = 0; index < layout.characters.length; index++) {
+    const advance = layout.advances[index] * layout.fontSize / 100
     const angle = rotation + (distance + advance / 2) / radius
     ctx.save()
     ctx.translate(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius)
     ctx.rotate(angle + Math.PI / 2)
-    ctx.fillText(repeated[index], 0, 0)
+    ctx.fillText(layout.characters[index], 0, 0)
     ctx.restore()
     distance += advance
   }
